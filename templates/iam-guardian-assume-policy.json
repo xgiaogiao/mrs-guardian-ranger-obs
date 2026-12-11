@@ -1,0 +1,16 @@
+{
+    "Version": "1.1",
+    "Statement": [
+        {
+            "Action": [
+                "iam:agencies:assume"
+            ],
+            "Resource": {
+                "uri": [
+                    "/iam/agencies/{{ACCOUNT_AGENCY_ID}}"
+                ]
+            },
+            "Effect": "Allow"
+        }
+    ]
+}

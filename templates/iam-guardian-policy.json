@@ -1,0 +1,28 @@
+{
+    "Version": "1.1",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "obs:bucket:GetBucketLocation",
+                "obs:bucket:ListBucketMultipartUploads",
+                "obs:object:GetObject",
+                "obs:object:ModifyObjectMetaData",
+                "obs:object:DeleteObject",
+                "obs:object:ListMultipartUploadParts",
+                "obs:bucket:HeadBucket",
+                "obs:object:AbortMultipartUpload",
+                "obs:bucket:ListBucket",
+                "obs:object:PutObject",
+                "obs:object:GetAccessLabel",
+                "obs:object:DeleteAccessLabel",
+                "obs:object:PutAccessLabel",
+                "obs:bucket:ListAllMyBuckets"
+            ],
+            "Resource": [
+                "OBS:*:*:bucket:{{OBS_FS_NAME}}",
+                "OBS:*:*:object:*"
+            ]
+        }
+    ]
+}

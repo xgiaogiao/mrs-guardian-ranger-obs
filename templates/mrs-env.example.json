@@ -1,0 +1,34 @@
+{
+  "_comment": "Copy to mrs-env.json and fill in. Never put passwords here: they live as one-value-per-file text files in %USERPROFILE%\\.mrs\\cred (node_host.txt / node_user.txt / node_pass.txt / mgr_user.txt / mgr_pass.txt), or in $env:MRS_CRED_DIR.",
+  "cluster_name": "<CLUSTER>",
+  "mrs_version": "MRS-3.7.0-LTS",
+  "region": "cn-north-4",
+  "node": {
+    "host": "<EIP>",
+    "user": "root",
+    "note": "May be a master node with an EIP rather than a jump host; MRS Manager may then be reachable directly on :9022"
+  },
+  "manager": {
+    "url": "https://<EIP>:9022/mrsmanager/",
+    "user": "admin",
+    "note": "Entry path is /mrsmanager/ (root and /mrsmgr/ return 404). CAS login. Idle sessions are logged out after roughly 10-15 minutes: re-run scripts/ab-login.ps1 or `auth login <profile> --no-navigate`"
+  },
+  "obs": {
+    "fs_name": "<OBS_FS>",
+    "kind": "parallel file system (required; a normal object bucket performs badly and cannot use Ranger OBS path auth)",
+    "accesslabel_enabled": true
+  },
+  "iam": {
+    "ecs_agency": "<ECS_AGENCY>",
+    "ecs_agency_note": "Cloud-service agency bound to the cluster. Its policy is only iam:agencies:assume on the account agency, so direct OBS access through it returns 403 by design.",
+    "account_agency": "<ACCOUNT_AGENCY>",
+    "account_agency_note": "普通账号委托. This is the value for Guardian token.server.access.label.agency.name."
+  },
+  "hive_warehouse": "obs://<OBS_FS>/user/hive/warehouse/",
+  "test": {
+    "group": "<GROUP>",
+    "user": "<USER>",
+    "top_dir": "obs://<OBS_FS>/user/<USER>/"
+  },
+  "components": ["hive", "spark", "mapreduce", "flink", "hudi", "impala", "hetuengine"]
+}
