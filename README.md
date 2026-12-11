@@ -8,6 +8,7 @@
 ```
 SKILL.md                       入口：硬约束、参数、工作流主干、路由表
 设计文档.md                    为什么这样设计（对标 agent-browser skill 的结构）
+CHANGELOG.md                   版本记录（当前 v1.0.0）
 references/
   preflight.md                 开工前的事实核对与只读探测
   manager-ui-recipes.md        用 agent-browser 操作 MRS Manager / Ranger

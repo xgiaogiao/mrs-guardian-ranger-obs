@@ -3,7 +3,7 @@ name: mrs-guardian-ranger-obs
 description: "华为云 MRS 集群存算分离（数据存 OBS、集群只做计算）的配置技能，走 Guardian 对接 OBS 并启用 Ranger OBS 路径鉴权（AccessLabel）。覆盖：预检（节点探测、云服务委托类型判定、用 SDK 实测普通账号委托名、OBS 文件系统核对、作业检查）→ Guardian 四参数一次改完 → 同步配置 / 重启配置过期实例 / 刷新内置客户端 → Ranger 级联授权 → 用户组、用户与 Ranger OBS 策略（含首个目录的引导建法）→ Hive / Spark / MapReduce / Flink / Hudi / Impala / HetuEngine 各组件对接 → 端到端验证 → OBS 生命周期规则。MRS Manager 与 Ranger 的界面用 agent-browser 驱动，节点操作走 SSH。Triggers: "存算分离", "MRS 存算分离", "MRS 对接 OBS", "Guardian 对接 OBS", "Guardian", "Ranger OBS 路径鉴权", "OBS 路径鉴权", "AccessLabel", "accesslabel", "OBS 并行文件系统", "obs:// 报 403", "Hive 仓库迁移到 OBS", "MRS Ranger 鉴权", "配置 MRS Ranger", "MRS 委托"."
 allowed-tools: Bash(agent-browser:*), PowerShell(agent-browser:*)
 tags: [huaweicloud, mrs, obs, guardian, ranger, compute-storage-separation]
-version: 0.1.0
+version: 1.0.0
 ---
 
 # MRS 存算分离：Guardian + Ranger OBS 路径鉴权
