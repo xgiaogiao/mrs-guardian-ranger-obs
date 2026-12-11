@@ -1,76 +1,68 @@
 # 节点操作（SSH / 客户端 / 验证命令）
 
-## 两个助手
+## 三个助手
 
 ```powershell
 $s = "$env:USERPROFILE\.claude\skills\mrs-guardian-ranger-obs\scripts"
 
-# 执行远端 shell（多行用 here-string；命令含中文时自动走 base64 传过去再解码）
+# 1) 跑客户端命令：自动 source 内置客户端、以 omm 身份执行、按需先 kinit（密码经 SSH 标准输入喂给 kinit，不进命令行）
+& "$s\node-client.ps1" -User <USER> -PasswordFile testuser_pass.txt -Cmd 'hdfs dfs -ls obs://<OBS_FS>/user/<USER>/'
+& "$s\node-client.ps1" -Cmd 'ls /opt/Bigdata/client'                      # 不需要 Kerberos 的命令
+
+# 2) 执行任意远端 shell（多行用 here-string；命令含中文时自动走 base64 传过去再解码）
 & "$s\mrs-ssh.ps1" -Cmd @'
 hostname; cat /opt/VERSION
 '@
 & "$s\mrs-ssh.ps1" -ScriptFile C:\path\to\script.sh -TimeoutSec 600     # 长任务调大超时
 
-# 传 / 取文件
+# 3) 传 / 取文件
 & "$s\mrs-scp.ps1" put  C:\local\a.sh   /tmp/a.sh
 & "$s\mrs-scp.ps1" get  /var/log/x.log   C:\out\x.log
 ```
 
 连接信息来自纯文本文件（每文件一个值），默认目录 `%USERPROFILE%\.mrs\cred`（或 `$env:MRS_CRED_DIR`）：
-`node_host.txt`、`node_user.txt`、`node_pass.txt`、`mgr_user.txt`、`mgr_pass.txt`。密码不出现在命令行里，
+`node_host.txt`、`node_user.txt`、`node_pass.txt`、`mgr_user.txt`、`mgr_pass.txt` 等。密码不出现在命令行里，
 也不要把它们写进 skill、报告或聊天记录。
 
-`Invoke-SSHCommand` 有超时，前台最多等十几分钟。更长的任务（服务重启、刷新全部客户端）要么放到 Manager 里做，
-要么在节点上 `nohup … &` 后轮询日志。
+`node-client.ps1` 的输出末尾有 `exit=<退出码>`；长作业（beeline 插入、spark-sql、Flink 提交）不要用它前台等，
+按下面的写法在节点上 `nohup … &` 后轮询日志。`Invoke-SSHCommand` 有超时，前台最多等十几分钟。
 
 ## 集群内的固定约定（MRS 3.x 实测）
 
 | 事项 | 做法 |
 |------|------|
 | 节点之间免密 | root 之间**不**互信。用 `su - omm -c "ssh -o BatchMode=yes <内网IP> '<命令>'"`，omm 全集群免密 |
-| 全部节点内网 IP | master1 的 `/etc/hosts` 里 `node-master*` / `node-group*` / `node-core*` 行 |
-| 跑客户端命令 | `su - omm -c 'source /opt/Bigdata/client/bigdata_env; <命令>'`（集群自带内置客户端在 `/opt/Bigdata/client`） |
-| Kerberos 认证（非交互） | `su - omm -c '…; echo "<密码>" | kinit 用户'`。SSH exec 通道没有 tty，kinit 会从 stdin 读密码。用完 `kdestroy` |
-| Manager admin 能否 kinit | 能，密码就是 Manager 登录密码（principal `admin@<集群ID大写>.COM`）。但 admin 不能用来验证 Ranger OBS 鉴权 |
+| 全部节点内网 IP | master1 的 `/etc/hosts` 里 `node-master*` / `node-group*` / `node-core*` 行；或 `mgr-cluster.ps1 -Action Status` 对应接口里的 `deployedHostIp` |
+| 跑客户端命令 | `node-client.ps1`（内部是 `su - omm -c 'source /opt/Bigdata/client/bigdata_env; …'`，集群自带内置客户端在 `/opt/Bigdata/client`） |
+| Kerberos 认证（非交互） | `node-client.ps1 -User <用户> -PasswordFile <该用户的密码文件>`。用完自动 `kdestroy` |
+| Manager admin 能否 kinit | 能，密码就是 Manager 登录密码（`-PasswordFile mgr_pass.txt`）。但 admin 不能用来验证 Ranger OBS 鉴权 |
 | 刷新内置客户端 | 主 OMS 节点上 `su - omm -c 'sh /opt/executor/bin/refresh-client-config.sh'`。主 OMS 节点 = Manager 浮点 IP 所在的那台（`ss -ltnp \| grep 9022`） |
 | 运行时配置文件 | `/opt/Bigdata/FusionInsight_<Svc>_<ver>/<n>_<Role>/etc/*.xml`。Manager 保存后**不会**立即变化，重启实例时才重新生成 |
 | 组件包元数据 | `/opt/Bigdata/components/current/<Svc>/configurations.xml` 是默认值模板，不是运行值 |
 | Guardian 实例 | TokenServer 可能不在 master1：`ps -ef \| grep -i tokenserver`，或 `su - omm -c "ssh <ip> '…'"`。日志在 `/var/log/Bigdata/guardian/token-server/` |
+| Manager 服务端日志 | 主 OMS 节点 `/var/log/Bigdata/tomcat/web.log`（接口报错原因都在这里，含中文错误说明）、`web_root.log`（参数校验）、`catalina.out`（CAS 登录） |
 | 节点上可用的工具 | 有 `python3`、JDK 8/17/21（`/opt/Bigdata/common/runtime0/`）；**没有** `strings`、`git` |
-
-## 执行作业前先认证
-
-```bash
-su - omm -c 'source /opt/Bigdata/client/bigdata_env; cd /tmp; echo "<密码>" | kinit <用户> >/dev/null 2>&1; klist | head -4'
-```
-
-输出里有 `Default principal: <用户>@…` 和 `Valid starting` 即认证成功。安全模式下任何 `hdfs dfs obs://…`、
-beeline、spark-sql 之前都必须先 kinit，否则报 `No credentials provided` 之类。
-
-## 查看运行中的 Yarn 作业
-
-```bash
-su - omm -c 'source /opt/Bigdata/client/bigdata_env; echo "<密码>" | kinit admin >/dev/null 2>&1; cd /tmp; yarn application -list -appStates RUNNING,ACCEPTED 2>&1 | grep -E "Total number|application_[0-9]"'
-```
 
 ## 新用户首次登录必须改密（实跑验证）
 
-在 Manager 里新建的用户，第一次 kinit 会报 `Password expired. You must change it now.`，随后
-`kinit: Cannot read password while getting initial credentials`。非交互通道下用 kpasswd 完成首登改密：
+在 Manager 里新建的用户（以及被管理员重置过密码的用户），第一次 kinit 会报 `Password expired. You must change it now.`。
+不要用 kpasswd 一步步试，直接调 Manager 的自助改密接口：
 
-```bash
-printf '<旧密码>\n<新密码>\n<新密码>\n' | kpasswd <用户>     # 输出 Password changed.
-echo '<新密码>' | kinit <用户>                               # 之后正常
+```powershell
+& "$s\mgr-user.ps1" -Action ChangePassword -Name <USER> -UserFile testuser_user.txt -PasswordFile testuser_pass.txt -SavePassword
 ```
 
-把新密码写回 cred 目录。另有两个与 OBS 无关、但业务用户跑 Hive 必须满足的前提：属于内置组 `hive`（否则 HDFS
-`/tmp/hive-scratch` 无执行权限），属于内置组 `hadoop`（否则 `cannot submit application to queue root.default, ACL check failed`）。
-在 Manager 里给用户追加这两个组。NameNode、ResourceManager 按本机 `id` 解析组并缓存约 5 分钟，改组后要等各节点同步完并等缓存过期。
+新密码随机生成并立刻写回 `-PasswordFile`；执行后 `node-client.ps1` 就能 kinit 了。
+`node-client.ps1` 遇到未改密的用户会直接报同样的提示，不会卡住。
+
+另有两个与 OBS 无关、但业务用户跑 Hive 必须满足的前提：属于内置组 `hive`（否则 HDFS `/tmp/hive-scratch` 无执行权限），
+属于内置组 `hadoop`（否则 `cannot submit application to queue root.default, ACL check failed`）。一条命令追加：
+`mgr-user.ps1 -Action Set -Name <USER> -AddGroups 'hive,hadoop'`。NameNode、ResourceManager 按本机 `id` 解析组并缓存约 5 分钟，改组后要等缓存过期。
 
 ## 刷新内置客户端（实跑验证）
 
-```bash
-su - omm -c 'cd /tmp && sh /opt/executor/bin/refresh-client-config.sh'
+```powershell
+& "$s\mrs-ssh.ps1" -Cmd 'su - omm -c "cd /tmp && sh /opt/executor/bin/refresh-client-config.sh"'
 ```
 
 成功时最后两行是 `refresh config for default client successful.` / `Success to refresh config for default client.`，约 15 秒。
@@ -79,36 +71,46 @@ su - omm -c 'cd /tmp && sh /opt/executor/bin/refresh-client-config.sh'
 
 ## Guardian 生效后的 OBS 访问（实跑验证）
 
-```bash
-su - omm <<'EOF'
-source /opt/Bigdata/client/bigdata_env
-cd /tmp
-echo '<业务用户密码>' | kinit <业务用户>
-hdfs dfs -mkdir -p obs://<OBS_FS>/<已授权目录>/sub1
-echo hello > /tmp/t.txt; hdfs dfs -put -f /tmp/t.txt obs://<OBS_FS>/<已授权目录>/
-hdfs dfs -cat obs://<OBS_FS>/<已授权目录>/t.txt
-hdfs dfs -ls obs://<OBS_FS>/<策略外目录>/          # 预期 403 AccessDenied
-EOF
+```powershell
+& "$s\node-client.ps1" -User <USER> -PasswordFile testuser_pass.txt -TimeoutSec 300 -Cmd @'
+F=obs://<OBS_FS>
+hdfs dfs -mkdir -p $F/<已授权目录>/sub1
+echo hello > /tmp/t.txt; hdfs dfs -put -f /tmp/t.txt $F/<已授权目录>/
+hdfs dfs -cat $F/<已授权目录>/t.txt
+hdfs dfs -ls $F/<策略外目录>/          # 预期 403 AccessDenied
+rm -f /tmp/t.txt
+'@
 ```
 
-正常输出里会夹着 `Do rpc request with user: <用户>` 一类的 TokenServer 客户端日志，不是错误。
+正常输出里会夹着 `Do rpc request with user: <用户>`、`INFO obs.OBSFileSystem` 一类的日志，不是错误，按需用 `grep -v "INFO\|DEBUG"` 过滤。
 `ls:` 行以 `ResponseCode[403],ErrorCode[AccessDenied]` 结尾就是被 Ranger 拒绝。
 
 ## Hive / Spark 验证（实跑验证）
 
-```bash
-timeout 420 beeline -e "create database if not exists obsdb1; show create database obsdb1;"
+短的（建库、查元数据）直接跑：
+
+```powershell
+& "$s\node-client.ps1" -User <USER> -PasswordFile testuser_pass.txt -TimeoutSec 500 -Cmd 'timeout 420 beeline -e "create database if not exists obsdb1; show create database obsdb1;" 2>&1 | grep -i "LOCATION\|ERROR\|succeeded"'
 ```
 
-输出的 `LOCATION 'obs://<OBS_FS>/user/hive/warehouse/obsdb1.db'` 即通过。插入和查询会提交作业，放到后台并轮询：
+输出的 `LOCATION 'obs://<OBS_FS>/user/hive/warehouse/obsdb1.db'` 即通过。插入和查询会提交作业，放到后台并轮询——写成脚本传上去执行，避免嵌套引号：
 
 ```bash
-nohup setsid bash -c "source /opt/Bigdata/client/bigdata_env; cd /tmp; echo '<密码>' | kinit <用户>; \
-  beeline -e \"insert into obsdb1.t1 values(1,111); select * from obsdb1.t1;\"; echo BEELINE_EXIT=\$?" \
-  > /tmp/hive_dml.log 2>&1 < /dev/null &
+cat > /tmp/hive_dml.sh <<'EOF'
+source /opt/Bigdata/client/bigdata_env
+cd /tmp
+echo '<密码>' | kinit <USER>
+beeline -e "insert into obsdb1.t1 values(1,111); select * from obsdb1.t1;"
+echo BEELINE_EXIT=$?
+EOF
+nohup setsid bash -c "su - omm -c 'bash /tmp/hive_dml.sh'" > /tmp/hive_dml.log 2>&1 < /dev/null &
 ```
 
-Spark 同理：`spark-sql --master yarn -e "create table if not exists obsdb1.s1(a int); insert into obsdb1.s1 values(10); select * from obsdb1.s1;"`。
+脚本里的密码不要明文落盘，用 keytab：`mgr-user.ps1 -Action ExportKeytab -Name <USER>` 导出后，在节点上
+`tar -xf <包> -C <私有目录>`，脚本里 `kinit -kt <私有目录>/user.keytab <USER>`。后台脚本还要**开私有票据缓存**
+（`export KRB5CCNAME=/tmp/krb5cc_<作业名>`，结束时 `kdestroy` 并删掉）：节点上的客户端命令都以 omm 运行、默认共用一个票据缓存，
+`node-client.ps1` 已经这样做，手写的后台脚本不做的话，别处一次 `kdestroy` 就会让它中途认证失败。Spark 同理：
+`spark-sql --master yarn -e "create table if not exists obsdb1.s1(a int); insert into obsdb1.s1 values(10); select * from obsdb1.s1;"`。
 
 ## 改客户端配置并分发到各节点（实跑验证）
 

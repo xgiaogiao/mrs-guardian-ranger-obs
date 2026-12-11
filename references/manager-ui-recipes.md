@@ -1,7 +1,9 @@
-# 用 agent-browser 操作 MRS Manager / Ranger
+# 兜底：用 agent-browser 操作 MRS Manager / Ranger
 
-依赖 `agent-browser` skill（先 `agent-browser skills get core` 读它的核心循环）。本页只写 MRS Manager
-和 Ranger 特有的入口、URL、弹窗流程和踩过的坑。全部命令通过本技能的包装器执行，不要裸敲 `agent-browser`。
+**v1.1.0 起本页不再是常规路径**：Manager 与 Ranger 的全部操作由脚本直接调接口完成，见 [manager-api.md](manager-api.md)
+（服务配置、同步 / 重启、用户组与用户、租户、客户端、Ranger 策略）。只有在接口随 Manager 版本失效、一时又找不到新接口时，
+才按本页用浏览器操作。依赖 `agent-browser` skill（先 `agent-browser skills get core` 读它的核心循环）。
+全部命令通过本技能的包装器执行，不要裸敲 `agent-browser`。
 
 ## 包装器
 
@@ -27,7 +29,7 @@ $s = "$env:USERPROFILE\.claude\skills\mrs-guardian-ranger-obs\scripts"
 大页面把快照落盘再读，省 token：
 
 ```powershell
-$snap = 'C:\Users\Administrator\.claude\tmp\mrs-work\snap'
+$snap = "$env:USERPROFILE\.claude\tmp\mrs-work\snap"
 & "$s\ab.ps1" snapshot -c | Out-File -Encoding utf8 "$snap\x.txt"
 $lines = Get-Content "$snap\x.txt"
 $i = ($lines | Select-String -Pattern 'cell "参数名"' | Select-Object -First 1).LineNumber
@@ -164,7 +166,7 @@ rangeradmin 的初始密码向用户要。改密后的新密码记到 cred 目�
 "自定义"里每个参数文件一行，行首文字就是行名（如 `custom`、`mapred.core-site.customized.configs`、`hive.hive-site.customized.configs`）。
 这行的两个输入框只有在一条特定顺序下才会被表单接收：先点该行的 `tp-icon[name="cloud-action-add"]` 新增一行，
 用 `tp-icon[name="cloud-action-reduce"]` 删掉另一行，在剩下的行里输入名称、回车、值、回车，再做一次真实滚动。
-否则"保存"一直是灰的，提示"配置未更改，不需要保存"。整套动作封装在 `scripts/add-custom-param.ps1` 里，直接用它。
+否则"保存"一直是灰的，提示"配置未更改，不需要保存"。这条路径没有封装成脚本（常规做法是 `mgr-service-config.ps1 -Custom`）。
 保存后的确认清单里应出现 `Name:<参数> | Value:<值>`，否则就是没进模型。
 
 ## Manager：建租户（实跑验证）
@@ -187,10 +189,12 @@ rangeradmin 的初始密码向用户要。改密后的新密码记到 cred 目�
 默认全不勾；只勾需要的组件能大幅减小包体（只选 HetuEngine 约 800 MB，"所有服务"会大得多）。
 提交后在节点上轮询该目录，文件大小不再变化即生成完成。产物是两层 tar，内层 `…ClientConfig` 目录里才有 `install.sh`。
 
-## HSConsole：创建计算实例（实跑验证）
+## HSConsole：创建计算实例（兜底时的页面操作；常规做法是 `scripts/hsconsole.ps1`）
+
+常规做法：`hsconsole.ps1 -Action Create -Tenant <租户> -Confirmed`（接口细节见 [manager-api.md](manager-api.md)）。下面是接口失效时的页面操作。
 
 入口：Manager > 服务 > HetuEngine > 概览 > `HSConsole WebUI` 链接，经 Manager 单点，地址形如
-`/component/HetuEngine/HSConsole/82/#/computeInstances`。要用**同时具备 `hetuadmin` 组和租户角色**的用户登录 Manager 再点。
+`/component/HetuEngine/HSConsole/<实例id>/#/computeInstances`（实例 id 是 Manager 里 HSConsole 实例的 id）。要用**同时具备 `hetuadmin` 组和租户角色**的用户登录 Manager 再点。
 
 - 页面是否认可该用户是管理员，看它自己发的 `…/v1/hsconsole/clusters/user_info` 响应（`auth` 为 `admin`）与 `tenant_info`。
   普通用户只看到"刷新"按钮。

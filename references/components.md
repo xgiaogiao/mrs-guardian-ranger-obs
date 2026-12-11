@@ -2,7 +2,7 @@
 
 适用前提：Guardian 对接 OBS 已完成并验证通过（见 [guardian-ranger-obs.md](guardian-ranger-obs.md)）。
 全文以 `{{OBS_FS}}` 代指 OBS 并行文件系统名（如 `<OBS_FS>`），`{{WAREHOUSE}}` 代指 Hive 仓库路径（如 `obs://{{OBS_FS}}/user/hive/warehouse/`）。
-官方原文在华为云官网，链接见各节标题后的"官方文档"，全部链接汇总在 [README.md](README.md)。
+官方原文与截图在 [official-docs/](official-docs/) 下，文件名见每节标题后的链接。
 
 通用约定：
 
@@ -25,12 +25,12 @@ HDFS 客户端 / Yarn（无需服务端配置，直接验证）
 
 ---
 
-## Hive（基于 MetaStore） · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248989.html)
+## Hive（基于 MetaStore） · [official-docs/03-hive.md](official-docs/03-hive.md)
 
-服务端：
+服务端（脚本调 Manager 接口，`$s` 为本技能的 `scripts` 目录）：
 
-1. Manager → 集群 > 服务 > Hive > 配置，搜索 `hive.metastore.warehouse.dir`，设为 `{{WAREHOUSE}}`（必须以 `/` 结尾）。
-2. 保存，然后在 集群 > 服务 列表重启 Hive 服务。
+1. `& "$s\mgr-service-config.ps1" -Service Hive -Set @{ 'hive.metastore.warehouse.dir' = '{{WAREHOUSE}}' } -Save`（必须以 `/` 结尾）。
+2. 重启 Hive：`& "$s\mgr-cluster.ps1" -Action Restart -Service Hive`；与其他组件的改动一起做时，改完后统一 `-Action RestartStale`。
 
 客户端（Hive 客户端所在节点，root 或安装用户）：
 
@@ -57,14 +57,17 @@ create external table test(name string) location "obs://{{OBS_FS}}/某目录/数
 
 ---
 
-## Spark（基于 Hive MetaStore） · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248992.html)
+## Spark（基于 Hive MetaStore） · [official-docs/05-spark.md](official-docs/05-spark.md)
 
 前提：已完成"Hive（基于 MetaStore）"。
 
-1. Manager → 集群 > 服务 > Spark > 配置 > 全部配置。
-2. 左侧 **SparkResource > 自定义**：给参数 `custom` 添加 `spark.sql.warehouse.location.first` = `true`。
-3. 左侧 **JDBCServer > 自定义**：同上再添加一次。
-4. 保存 → 概览 > 更多 > 重启服务（需输入密码，确认两次）。
+页面上是"服务 > Spark > 全部配置 > 左侧 SparkResource / JDBCServer 的'自定义'行里加键值"，对应两个角色各有一条名为 `custom` 的自定义行（参数文件 `spark-defaults.conf`）：
+
+```powershell
+& "$s\mgr-service-config.ps1" -Service Spark -Custom @{ Role='SparkResource'; Row='custom'; Name='spark.sql.warehouse.location.first'; Value='true' },
+                                                              @{ Role='JDBCServer';    Row='custom'; Name='spark.sql.warehouse.location.first'; Value='true' } -Save
+& "$s\mgr-cluster.ps1" -Action Restart -Service Spark
+```
 
 客户端：重启后重新下载并安装 Spark 客户端；不重装则手工改两处（例：客户端目录 `/opt/client`）：
 
@@ -88,13 +91,14 @@ spark-beeline -e "create table if not exists <库>.b1(a int); insert into <库>.
 
 ---
 
-## MapReduce · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248998.html)
+## MapReduce · [official-docs/06-mapreduce.md](official-docs/06-mapreduce.md)
 
-Guardian 方式下 MapReduce 必须额外加一个自定义参数：
+Guardian 方式下 MapReduce 必须额外加一个自定义参数。页面上是"Mapreduce > 自定义 > 参数文件选 `core-site.xml`"，即服务级的自定义行 `mapred.core-site.customized.configs`：
 
-1. MRS 管理控制台 → 集群 → 组件管理 > Mapreduce → 服务配置 > 全部配置（Manager 里是 集群 > 服务 > Mapreduce > 配置 > 全部配置）。
-2. 左侧 **Mapreduce > 自定义**：参数文件选 `core-site.xml`，添加 `mapreduce.jobhistory.always-scan-user-dir` = `true`。
-3. 保存 → 更多 > 重启服务，重启 Mapreduce。
+```powershell
+& "$s\mgr-service-config.ps1" -Service Mapreduce -Custom @{ Role=''; Row='mapred.core-site.customized.configs'; Name='mapreduce.jobhistory.always-scan-user-dir'; Value='true' } -Save
+& "$s\mgr-cluster.ps1" -Action Restart -Service Mapreduce
+```
 
 验证（Hive 表建在 OBS 上并插入数据，即产生 MapReduce 作业）：
 
@@ -111,7 +115,7 @@ select * from test;
 
 ---
 
-## Yarn · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248997.html)
+## Yarn · [official-docs/07-yarn.md](official-docs/07-yarn.md)
 
 无需服务端配置，客户端直接验证：
 
@@ -138,7 +142,7 @@ yarn jar 客户端安装目录/HDFS/hadoop/share/hadoop/mapreduce/hadoop-mapredu
 
 ---
 
-## Flink · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248991.html)
+## Flink · [official-docs/08-flink.md](official-docs/08-flink.md)
 
 前提：Yarn 对接 OBS 已正常；Flink 作业在 Yarn 上运行。
 
@@ -161,7 +165,8 @@ vi 客户端安装目录/Flink/flink/conf/flink-conf.yaml
 不要把某个用户的 keytab 写进共享客户端。用私有配置目录（`FLINK_CONF_DIR`），验证完整个目录删掉：
 
 ```bash
-# keytab 来自 Manager：系统 > 用户 > 更多 > 下载认证凭据（可选"服务器端"，直接落到节点路径）
+# keytab 来自 Manager：mgr-user.ps1 -Action ExportKeytab -Name <用户>（页面上是 系统 > 用户 > 更多 > 下载认证凭据，选"服务器端"）
+# 落在 OMS 节点 <KeytabPath>/<用户>_<时间戳>_keytab.tar，里面是 user.keytab 和 krb5.conf
 W=/home/omm/v_flink; C=/opt/Bigdata/client; mkdir -p $W/conf && cp $C/Flink/flink/conf/* $W/conf/
 tar -xf <凭据包>.tar -C $W/conf/ && chmod 600 $W/conf/user.keytab
 sed -i "s#^security.kerberos.login.keytab:.*#security.kerberos.login.keytab: $W/conf/user.keytab#" $W/conf/flink-conf.yaml
@@ -187,7 +192,7 @@ FLINK_CONF_DIR=$W/conf flink run-application -t yarn-application -Dyarn.ship-fil
 
 ---
 
-## Hudi · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248993.html)
+## Hudi · [official-docs/09-hudi.md](official-docs/09-hudi.md)
 
 纯客户端配置（Hudi 是随 Spark 的客户端库，没有独立服务）：
 
@@ -236,14 +241,18 @@ printf ':quit\n' | spark-shell --master yarn -i /tmp/hudi.scala      # 放后台
 
 ---
 
-## Impala（基于 Hive MetaStore） · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_300642.html)
+## Impala（基于 Hive MetaStore） · [official-docs/10-impala.md](official-docs/10-impala.md)
 
 Impala 复用 Hive 的 Ranger 权限与 MetaStore。
 
-1. Manager → 集群 > 服务 > impala > 配置。MRS 3.7.0-LTS 的 Impala 没有预置 `hive.metastore.warehouse.dir`（搜索无结果），
-   要到 **Impala（服务）> 自定义** 的 `hive.hive-site.customized.configs`（hive-site.xml）里加这个键，值为 OBS 仓库路径。
-   低版本按官方文档直接搜索并修改。
-2. 保存，然后重启（随集群级"重启配置过期的实例"一并做即可）。
+1. MRS 3.7.0-LTS 的 Impala 没有预置 `hive.metastore.warehouse.dir`（`-Filter` 搜不到），
+   要加在服务级的自定义行 `hive.hive-site.customized.configs`（hive-site.xml；页面上是 **Impala（服务）> 自定义**）里，值为 OBS 仓库路径。
+   低版本若预置了该参数，直接用 `-Set` 改。
+2. 保存后重启（随集群级"重启配置过期的实例"一并做即可）。
+
+```powershell
+& "$s\mgr-service-config.ps1" -Service Impala -Custom @{ Role=''; Row='hive.hive-site.customized.configs'; Name='hive.metastore.warehouse.dir'; Value='{{WAREHOUSE}}' } -Save
+```
 3. 客户端同 Hive：内置客户端刷新后 `Hive/config/hivemetastore-site.xml` 会自动更新。
 
 验证（实跑通过）：
@@ -271,11 +280,11 @@ Ranger：要么给 `hive` 用户组授予 OBS 仓库路径的 Read/Write（Impal
 
 ---
 
-## HetuEngine · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248995.html)
+## HetuEngine · [official-docs/11-hetuengine.md](official-docs/11-hetuengine.md)
 
 方式一：建表时指定 Location
 
-1. 若有运行中的计算实例需先重启：Manager → 集群 > 服务 > HetuEngine → 概览 > HSConsole WebUI → 计算实例 → 操作 > 重启。
+1. 若有运行中的计算实例需先重启：`& "$s\hsconsole.ps1" -Action Restart -Id <computerClusterId> -Confirmed`（页面上是 服务 > HetuEngine > HSConsole WebUI > 计算实例 > 操作 > 重启）。
 2. 客户端：
 
 ```bash
@@ -291,7 +300,7 @@ create table test(name string) with (location = 'obs://{{OBS_FS}}/user/hive/ware
 方式二：基于 Hive MetaStore（建库建表不用写 Location，默认落在 OBS）
 
 1. 先完成"Hive（基于 MetaStore）"。
-2. Manager → 集群 > 服务 > HetuEngine > 更多 > **同步配置**，完成后 更多 > 重启服务（约 1 分钟）。
+2. `& "$s\mgr-cluster.ps1" -Action Sync -Service HetuEngine`（服务级"同步配置"），完成后 `& "$s\mgr-cluster.ps1" -Action Restart -Service HetuEngine`（约 1 分钟）。
    只随集群重启而不做"同步配置"不算完成。
 3. 有运行中的计算实例时：重启服务前先停止，重启成功后再启动。
 
@@ -312,22 +321,36 @@ HetuEngine 是按需拉起的计算实例，第一次用要新建租户、计算
 
 真正需要备齐的四件事（实跑验证）：
 
-1. **叶子租户**。Manager > 租户资源管理 > 点"租户资源管理"标题旁的创建图标（`cloud-action-state-create`）：名称、租户类型选"叶子租户"、
-   计算资源保持 Yarn、配置模式基础、填默认资源池容量（如 20）；存储资源下拉选"——请选择——"即可不建 HDFS 目录。
-   计算实例只能建在叶子租户下。提交后 Yarn 里会出现 `root.<租户名>` 队列。
+1. **叶子租户**：`& "$s\mgr-tenant.ps1" -Action Create -Name <租户名> -Capacity 20`。页面上是"租户资源管理标题旁的创建图标"，
+   脚本建的是叶子租户、只带 Yarn 计算资源（容量 20%）、不建 HDFS 目录。计算实例只能建在叶子租户下。
+   提交后 Yarn 里会出现 `root.<租户名>` 队列（`mgr-tenant.ps1 -Action Queues` 查看），Manager 里同时生成同名角色。
 2. **用户**。能创建计算实例的用户要同时满足：
-   - 用户组里有 `hetuadmin`（HSConsole 管理员）和 `hetuuser`（SQL 执行），可直接用 [scripts/add-user-groups.ps1](../scripts/add-user-groups.ps1) 给现有业务用户追加；
+   - 用户组里有 `hetuadmin`（HSConsole 管理员）和 `hetuuser`（SQL 执行）；
    - 角色里绑定了该租户的角色（名字就是租户名）。
-   改完后 **HSConsole 的判定有几分钟缓存**：`user_info` 接口先返回 `auth: ordinary`、租户列表为空，几分钟后才变成 `admin` 并出现"创建配置"按钮。
-   不要因为一开始看不到按钮就去改别的东西。
-3. **Ranger 的 HetuEngine 策略**（PRESTO 区域）。否则查询报 `Access Denied: Cannot show schemas: hive`。做法与 Hive 策略相同：
-   catalog `hive`、schema/table/column `*`，选用户组，权限按需（Select、Insert、Create、Drop、Delete、Use、Alter、Show、Update）。策略约 30 秒生效。
-4. **客户端**。内置客户端里没有 `hetu-cli`，要从 Manager 下载：首页 > 下载客户端 > 完整客户端、x86_64、**服务器端**（直接落到节点
-   `/tmp/FusionInsight-Client/`）、组件列表只勾 HetuEngine（约 800 MB）。下载下来是两层 tar，解到 `…ClientConfig` 目录后 `sh install.sh /opt/hadoopclient`。
-   浏览器下载会被取消，不用试。
+   一条命令给现有业务用户追加：
+   `& "$s\mgr-user.ps1" -Action Set -Name <用户> -AddGroups 'hetuadmin,hetuuser' -AddRoles <租户名>`
+   改完后 **HSConsole 的判定有几分钟缓存**：`hsconsole.ps1 -Action Whoami` 先显示 role = ordinary、可用租户里没有新租户，几分钟后才是 admin。
+   不要因为一开始不是 admin 就去改别的东西。
+3. **Ranger 的 HetuEngine 策略**（PRESTO 区域，Ranger 里服务名是 `HetuEngine`、类型 `trino`）。否则查询报 `Access Denied: Cannot show schemas: hive`：
+   `& "$s\ranger-policy.ps1" -Action Create -Service HetuEngine -Name <策略名> -Groups <用户组> -Catalog hive -Schema '*' -Table '*' -Column '*' -Permissions select,insert,create,drop,delete,use,alter,show,update`
+   策略约 30 秒生效。
+4. **客户端**。内置客户端里没有 `hetu-cli`，要下载完整客户端：
+   `& "$s\mgr-client.ps1" -Action Create -Services HetuEngine`（页面上是"首页 > 下载客户端 > 完整客户端、x86_64、服务器端、组件列表只勾 HetuEngine"；
+   只勾 HetuEngine 约 800 MB，实测 25 秒生成，脚本会等到结束并打印节点上的路径，默认 `/tmp/FusionInsight-Client/`）。
+   然后在主 OMS 节点上解开两层 tar 并安装（约 20 秒）：
 
-创建计算实例：用该用户登录 Manager > 服务 > HetuEngine > HSConsole WebUI > 创建配置：所属租户选新租户，Coordinator / Worker 容器资源按需
-（测试用各 1 个：5 GB + 10 GB），"立即启动"打开，确定。约 3 分钟变为"运行中"。
+   ```bash
+   cd /tmp/FusionInsight-Client && mkdir -p hetu && tar -xf FusionInsight_Cluster_1_HetuEngine_Client.tar -C hetu
+   cd hetu && tar -xf *.tar && cd *ClientConfig && sh install.sh /opt/hadoopclient      # 末尾 ALL component client is installed successfully
+   ```
+
+创建计算实例（接口，`hsconsole.ps1`；页面上是"HSConsole WebUI > 创建配置"）：
+
+```powershell
+& "$s\hsconsole.ps1" -Action Create -Tenant <租户名> -Confirmed      # 默认 1 个 Coordinator（5 GB、1 vcore）+ 1 个 Worker（10 GB、1 vcore），立即启动并等到 RUNNING
+```
+
+实测约 1 分半变为 `RUNNING`（`-Action List` 看 `cn 1/1、worker 1/1`）。不带 `-Confirmed` 只打印计划，**这一步要先让用户选好租户、规格、用户和是否保留，再带 `-Confirmed` 执行**。
 
 查询（实跑通过）：
 
@@ -344,7 +367,8 @@ printf "show schemas in hive;\nselect * from hive.<库>.<表>;\nexit;\n" | hetu-
   可用 Hive 的 `desc formatted <表>` 看到 Location 确认。
 - 实例 WebUI 是 Trino 的集群概览，没有 SQL 编辑器。
 
-**要问用户的事**（部署 HetuEngine 存算分离前必须说明并由用户选）：
+**要问用户的事**（部署 HetuEngine 存算分离前必须说明并由用户选；**每次到达这一步都要问**，以前的集群上做过、做法沿用不变也不例外——用户的明确要求）。
+用户回答"照旧 / 和上次一样"算作同意，按上次的取值执行并复述一遍所用的值；用户同意后创建计算实例的命令才带 `-Confirmed`。
 
 | 事项 | 为什么要用户选 |
 |------|----------------|
@@ -356,7 +380,7 @@ printf "show schemas in hive;\nselect * from hive.<库>.<表>;\nexit;\n" | hetu-
 
 ---
 
-## HDFS 客户端 · [官方文档](https://support.huaweicloud.com/usermanual-mrs/mrs_01_248996.html)
+## HDFS 客户端 · [official-docs/04-hdfs-client.md](official-docs/04-hdfs-client.md)
 
 ```bash
 cd 客户端安装目录 && source bigdata_env && kinit HDFS组件操作用户

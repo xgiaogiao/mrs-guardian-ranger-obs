@@ -46,8 +46,18 @@ echo '--- bound agency ---'; curl -s -m 5 http://169.254.169.254/openstack/lates
 
 Guardian 未启用时，HDFS 客户端访问 OBS 走的是集群绑定委托的临时凭据，所以一次目录列举就能判断委托类型：
 
-```bash
-su - omm -c 'source /opt/Bigdata/client/bigdata_env; echo "<Manager admin 密码>" | kinit admin; cd /tmp; hdfs dfs -ls obs://<OBS_FS>/ 2>&1 | grep -v -E "SLF4J|log4j" | tail -8'
+```powershell
+$s = "$env:USERPROFILE\.claude\skills\mrs-guardian-ranger-obs\scripts"
+& "$s\node-client.ps1" -User admin -PasswordFile mgr_pass.txt -TimeoutSec 240 -Cmd 'hdfs dfs -ls obs://<OBS_FS>/ 2>&1 | grep -v "INFO\|DEBUG\|Debug is\|Acquire TGT\|Principal is\|Commit Succeeded" | tail -12'
+```
+
+这一步同时验证了 Manager 账号（admin 的密码就是 kinit 密码）和节点通道。顺带确认接口通道与集群现状：
+
+```powershell
+& "$s\mgr-cluster.ps1" -Action Status                        # 服务健康、配置状态
+& "$s\mgr-cluster.ps1" -Action Alarms                        # 开工前的告警，记进报告
+& "$s\mgr-user.ps1" -Action Get -Name rangeradmin            # rangeradmin 是否存在
+& "$s\mgr-tenant.ps1" -Action List                           # 已有租户
 ```
 
 | 结果 | 含义 | 下一步 |
@@ -58,7 +68,7 @@ su - omm -c 'source /opt/Bigdata/client/bigdata_env; echo "<Manager admin 密码
 
 `hdfs dfs -ls obs://`（不带桶名）在任何情况下都会报 `IllegalArgumentException: bucket`，不是故障。
 
-kinit 在非交互 SSH（没有 tty）下会从 stdin 读密码，所以 `echo "<密码>" | kinit 用户` 可用。
+`node-client.ps1` 会把密码经 SSH 标准输入喂给 kinit；若 admin 的 kinit 报 `Password expired`，说明这个 Manager 账号自身处于首登改密状态，先处理。
 
 ## 3. 确定普通账号委托名（只读，关键步骤）
 
@@ -104,11 +114,13 @@ curl.exe -sk -o NUL -w "%{http_code}" "https://<OBS_FS>.obs.<region>.myhuaweiclo
 
 ## 5. 重启前检查
 
-```bash
-su - omm -c 'source /opt/Bigdata/client/bigdata_env; echo "<密码>" | kinit admin; cd /tmp; yarn application -list -appStates RUNNING,ACCEPTED 2>&1 | grep -E "Total number|application_[0-9]"'
+```powershell
+& "$s\node-client.ps1" -User admin -PasswordFile mgr_pass.txt -TimeoutSec 180 -Cmd 'yarn application -list -appStates RUNNING,ACCEPTED 2>&1 | grep -E "Total number|application_[0-9]"'
+& "$s\mgr-cluster.ps1" -Action Alarms          # 记下现有告警（可能与本次操作无关，但要在报告里区分）
+& "$s\mgr-cluster.ps1" -Action Running         # 没有别的命令在执行
 ```
 
-Total 为 0 才执行"重启配置过期的实例"。同时在 Manager 首页记录现有告警（可能与本次操作无关，但要在报告里区分）。
+Total 为 0 才执行"重启配置过期的实例"（`mgr-cluster.ps1 -Action RestartStale` 自己也会要求过期服务全部为"良好"）。
 
 ## 6. 预检结论
 
@@ -123,5 +135,6 @@ OBS_FS        = <并行文件系统名>
 云服务委托    = <agency_name>   （直接访问 OBS: 403 / 成功）
 普通账号委托  = <实测得到的名字>  （assume: HTTP 201）
 AccessLabel   = <已开通 / 未知>
-Yarn 运行作业 = 0
+rangeradmin   = <初始密码已给 / 已完成首登改密>
+Yarn 运行作业 = 0        现有告警 = <条数>
 ```

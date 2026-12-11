@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to mrs-env.json and fill in. Never put passwords here: they live as one-value-per-file text files in %USERPROFILE%\\.mrs\\cred (node_host.txt / node_user.txt / node_pass.txt / mgr_user.txt / mgr_pass.txt), or in $env:MRS_CRED_DIR.",
+  "_comment": "Copy to mrs-env.json and fill in. Never put passwords here: they live as one-value-per-file text files in %USERPROFILE%\\.mrs\\cred (node_host.txt / node_user.txt / node_pass.txt / mgr_user.txt / mgr_pass.txt / rangeradmin_user.txt / rangeradmin_pass.txt / testuser_user.txt / testuser_pass.txt), or in $env:MRS_CRED_DIR. Optional mgr_url.txt there overrides the Manager URL.",
   "cluster_name": "<CLUSTER>",
   "mrs_version": "MRS-3.7.0-LTS",
   "region": "cn-north-4",
@@ -11,7 +11,7 @@
   "manager": {
     "url": "https://<EIP>:9022/mrsmanager/",
     "user": "admin",
-    "note": "Entry path is /mrsmanager/ (root and /mrsmgr/ return 404). CAS login. Idle sessions are logged out after roughly 10-15 minutes: re-run scripts/ab-login.ps1 or `auth login <profile> --no-navigate`"
+    "note": "Entry path is /mrsmanager/ (root and /mrsmgr/ return 404). The scripts log in through the CAS form and call /mrsmanager/api/v2 directly (scripts/mgr-api.ps1); no browser is needed. Idle sessions expire after roughly 10-15 minutes and are renewed automatically."
   },
   "obs": {
     "fs_name": "<OBS_FS>",

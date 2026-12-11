@@ -1,8 +1,8 @@
 # Ranger OBS 路径鉴权与权限配置
 
-官方依据：[MRS 存算分离概述](https://support.huaweicloud.com/usermanual-mrs/mrs_01_0467.html)（OBS 权限配置说明）、
-[用户组与角色过多导致 IAM 请求体被截断](https://support.huaweicloud.com/usermanual-mrs/mrs_01_3010465.html)、
-各组件文档的"Ranger 权限配置"一节（链接见 [官方文档索引](README.md)）。
+官方依据：[official-docs/01-overview.md](official-docs/01-overview.md)（OBS 权限配置说明）、
+[official-docs/13-obs-excluded-groups-roles.md](official-docs/13-obs-excluded-groups-roles.md)、
+各组件文档的"Ranger 权限配置"一节（[official-docs/](official-docs/) 03～11）。
 
 ## 机制
 
@@ -25,29 +25,54 @@ access label（#W / #R 标签），经 IAM 换取带标签策略的临时密钥�
    处理：减少该用户的组/角色，或在 Guardian 全部配置 > 自定义 的 `token.server.config.expandor` 中，
    把不参与 OBS 授权的组/角色追加进 `token.server.manager.internal.roles` / `token.server.manager.internal.groups`，保存后重启 Guardian。
 
-## 操作步骤
+## 操作步骤（全部走脚本，不开页面）
 
-A. Manager 建用户组（空角色）：系统 > 权限 > 用户组 > 添加用户组。
-B. Manager 建用户并关联该组：系统 > 权限 > 用户 > 添加用户。
-C. Ranger 授权：用 `rangeradmin` 登录 Ranger 管理页面 → 首页 **EXTERNAL AUTHORIZATION** 区域 → 组件插件 **OBS**
-   → **Add New Policy** → 选择用户组 → 填 OBS 路径 → 勾选 **Read** 和 **Write** → 保存。
-D. Hive 相关：在 HADOOP SQL > Hive 的策略里给用户组授权库/表（级联授权自动生成 OBS 权限）；
-   自定义 Location 建表时另加 URL 策略（如 `hive_url_policy`）授予对应 OBS 目录的 Read/Write。
+`$s` 指向本技能的 `scripts` 目录；每条命令几秒返回。
 
+A. Manager 建用户组（空角色）：
+
+```powershell
+& "$s\mgr-user.ps1" -Action CreateGroup -Name <GROUP> -Description 'OBS access test group'
+```
+
+B. Manager 建用户并关联该组，完成首登改密：
+
+```powershell
+& "$s\mgr-user.ps1" -Action Create -Name <USER> -PrimaryGroup <GROUP> -Groups <GROUP> -Roles default -PasswordFile testuser_pass.txt
+& "$s\mgr-user.ps1" -Action ChangePassword -Name <USER> -UserFile testuser_user.txt -PasswordFile testuser_pass.txt -SavePassword
+```
+
+C. Ranger 授权（页面上的"OBS 插件 > Add New Policy > 用户组 + 路径 + Read/Write"，接口是 `POST /mrsranger/service/public/v2/api/policy`）：
+
+```powershell
+& "$s\ranger-policy.ps1" -Action Create -Service obs -Name <GROUP>_user_policy -Groups <GROUP> -Paths "obs://<OBS_FS>/user/<USER>/" -Permissions read,write
+```
+
+D. Hive 相关：给自定义组一条 Hive 策略，级联授权会自动带出表存储路径的 OBS 权限；
+   自定义 Location 建表时另加 URL 策略，授予对应 OBS 目录的 Read/Write：
+
+```powershell
+& "$s\ranger-policy.ps1" -Action Create -Service Hive -Name <GROUP>_hive_policy -Groups <GROUP> -Database obsdb1 -Permissions select,update,create,drop,alter,index,lock,all
+& "$s\ranger-policy.ps1" -Action Create -Service Hive -Name hive_url_<GROUP> -Groups <GROUP> -Url "obs://<OBS_FS>/<目录>/" -Permissions read,write
+```
+
+查看、收紧、删除：`ranger-policy.ps1 -Action List [-Service obs]`、`-Action Update -Id <id> -Paths '<新路径>/' -Replace`、`-Action Delete -Id <id>`。
 验证用户应当是**只属于自定义组**的业务用户（见下节），不要用 admin。
 
 ## 业务用户还要满足的三个前提（实跑踩到，与 OBS 无关）
 
 只加自定义组并配 OBS 策略，`hdfs dfs obs://…` 就能通过；但要让这个用户在 Hive / Spark 里跑作业，还要：
 
-1. **首登改密**：Manager 新建的用户第一次 kinit 会被要求改密，非交互下用
-   `printf '<旧>\n<新>\n<新>\n' | kpasswd <用户>`。
-2. **加入内置组 `hive` 和 `hadoop`**（Manager > 用户 > 修改 > 用户组 > 添加）：前者否则 HDFS `/tmp/hive-scratch` 无执行权限，
-   后者否则无法提交 Yarn 作业（`queue root.default ACL check failed`）。这两个内置组都在 Guardian 的跳过列表里，
-   不影响 OBS 鉴权，OBS 权限仍然只来自自定义组的策略。改组后 NameNode、ResourceManager 约 5 分钟后才按新组判权。
+1. **首登改密**：Manager 新建的用户第一次 kinit 会被要求改密（`Password expired. You must change it now.`）。
+   用接口改：`mgr-user.ps1 -Action ChangePassword`（见上），生成的密码自动写回凭据文件；`node-client.ps1` 遇到未改密的用户会直接报错提示。
+2. **加入内置组 `hive` 和 `hadoop`**：`mgr-user.ps1 -Action Set -Name <USER> -AddGroups 'hive,hadoop'`。
+   前者缺了 HDFS `/tmp/hive-scratch` 无执行权限，后者缺了无法提交 Yarn 作业（`queue root.default ACL check failed`）。
+   这两个内置组都在 Guardian 的跳过列表里，不影响 OBS 鉴权，OBS 权限仍然只来自自定义组的策略。
+   改组后 NameNode、ResourceManager 约 5 分钟后才按新组判权。
 3. **Ranger 的 Hive 策略**（HADOOP SQL > Hive）：给自定义组一条策略，例如库 `<业务库>`、表 `*`、列 `*`，
-   权限 select / update / create / drop / alter / index / lock / all。开启级联授权后，这条策略会自动带出表存储路径的 OBS 权限；
-   但 `create database` 需要用户对仓库目录本身有写权限，所以仓库路径上仍要有一条 OBS 策略（如 `hive_warehouse_<GROUP>`）。
+   权限 select / update / create / drop / alter / index / lock / all（上面第 D 步的第一条命令）。开启级联授权后，
+   这条策略会自动带出表存储路径的 OBS 权限；但 `create database` 需要用户对仓库目录本身有写权限，
+   所以仓库路径上仍要有一条 OBS 策略（如 `hive_warehouse_<GROUP>`，路径 `obs://<OBS_FS>/user/hive/warehouse/`）。
 
 ## 级联授权的约束（官方说明）
 
