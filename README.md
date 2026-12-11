@@ -54,3 +54,14 @@ MapReduce / Yarn、Spark（spark-sql 与 spark-beeline）、Impala、Flink、Hud
 - 文中的环境信息已替换为占位符，使用时换成自己的值：`<EIP>`（Manager 入口 IP）、`<OBS_FS>`（OBS 并行文件系统名）、
   `<ECS_AGENCY>`（绑定集群的云服务委托）、`<ACCOUNT_AGENCY>`（普通账号委托）、`<CLUSTER>`、`<USER>`、`<GROUP>`、`<TENANT>`、`<HOST>`、`<INSTANCE_ID>`。
 - 华为云官方文档的原文和截图不随仓库分发，`references/official-docs/README.md` 里是官网链接。
+
+## 版本迭代
+
+- 当前版本 **v1.0.0**，记录在 `SKILL.md` 的 `version` 字段和 `CHANGELOG.md`，GitHub 上有同名 tag 和 Release。
+- 发布新版本的步骤：
+  1. 改 `SKILL.md` 的 `version`。
+  2. 在 `CHANGELOG.md` 顶部加一条：版本号、日期、发生了什么变化。
+  3. 提交，打 tag `vX.Y.Z` 并推送。
+  4. 在 GitHub 上基于这个 tag 创建 Release。
+- 版本号规则：流程有不兼容调整升主版本，新增能力升次版本，修正问题升修订号。
+- 公开的是脱敏版；环境信息只存在于本地工作副本，同步更新时注意不要把真实值带进仓库。
